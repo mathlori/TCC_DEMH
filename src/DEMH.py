@@ -11,7 +11,7 @@ class DEMH:
 	def __init__(self, input_file):
 		# Abertura do arquivo.demh
 		with open(input_file, "r") as file:
-			print(f"> File {input_file} opened!")
+			print(f"> Arquivo {input_file} aberto!")
 
 			# Seções do arquivo
 			section = -1
@@ -84,6 +84,17 @@ class DEMH:
 					trigger_beat,
 				)
 			)
+
+		for state in self.states:
+			default_transitions = [
+				transition
+				for transition in state.transitions
+				if not transition.trigger_measure and not transition.trigger_beat
+			]
+			if len(default_transitions) > 1:
+				raise ValueError(
+					f"State {state.id} has multiple default transitions."
+				)
 
 		print("> DEMH LIDO COM SUCESSO!")
 
@@ -208,4 +219,5 @@ class DEMH:
 						f"de {old_value} para {new_value}."
 					)
 					current_tone_id = choosen_transition.new_tone
+		print(">> EXECUÇÃO FINALIZADA <<")
         
