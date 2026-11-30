@@ -29,15 +29,21 @@ class DEMH:
 		self.tones = sections[2]
 		chords = sections[3]
 
-		# Criação de estado para cada acorde 
-		self.states = [
-			State(state_id, chord, False)
-			for state_id, chord in enumerate(chords)
-		]
-
-		self.states.append(State(len(chords), "Qf", True))
+		# O primeiro e o ultimo estado sao estados formais sem acorde nem tom.
 		self.initial_state = 0
-		self.final_state = len(self.states) - 1
+		self.final_state = len(chords) + 1
+		self.states = [State(self.initial_state, None, False, None)]
+		self.states.extend(
+			State(state_id + 1, chord, False, None)
+			for state_id, chord in enumerate(chords)
+		)
+		self.states.append(State(self.final_state, None, True, None))
+
+		# Entrada epsilon: o estado inicial nao possui conteudo musical.
+		if chords:
+			self.states[self.initial_state].add_transition(
+				Transition([], 1)
+			)
 
 		# Leitura das transições conforme texto
 		for transition_text in sections[4]:
@@ -61,6 +67,17 @@ class DEMH:
 				new_tone,
 			) = match.groups() 
 
+			# IDs 0..len(chords)-1 do arquivo representam acordes.
+			# Eles sao deslocados por causa do estado inicial nulo.
+			origin_id = int(origin) + 1
+			destination_id = (
+				int(destination) + 1
+				if int(destination) < len(chords)
+				else self.final_state
+			)
+			if origin_id > len(chords):
+				raise ValueError(f"Invalid origin state: {origin}")
+
 			# Gatilhos das transições
 			trigger_measure = [
 				int(value.strip())
@@ -74,10 +91,10 @@ class DEMH:
 			]
 
 			# Transição adicionada ao estado
-			self.states[int(origin)].add_transition(
+			self.states[origin_id].add_transition(
 				Transition(
 					trigger_measure,
-					int(destination),
+					destination_id,
 					int(new_time_signature) if new_time_signature else 0,
 					int(new_bpm) if new_bpm else 0,
 					int(new_tone) if new_tone else 0,
@@ -103,6 +120,7 @@ class DEMH:
 			print(f"State {state.id}:")
 			print(f"\tID: {state.id}")
 			print(f"\tChord: {state.chord}")
+			print(f"\tTone: {state.tone}")
 			print(f"\tFinal State: {int(state.is_final_state)}")
 			print("\tTransitions:")
 
@@ -128,7 +146,7 @@ class DEMH:
 		current_beat = 1
 		current_time_signature_id = 0
 		current_bpm_id = 0
-		current_tone_id = 0
+		current_tone_id = None
 		last_transition = "-"
 
 		# Inicialização de dicionário de acordes para as músicas
@@ -138,35 +156,64 @@ class DEMH:
 			if stop_event is not None and stop_event.is_set():
 				break
 
+			state = self.states[current_state]
+			chord_value = state.chord
+			tone_value = (
+				state.tone
+				if state.tone is not None
+				else (
+					self.tones[current_tone_id]
+					if current_tone_id is not None
+					else None
+				)
+			)
+
 			if on_beat is not None:
 				on_beat({
 					"state_id": current_state,
-					"chord": self.states[current_state].chord,
+					"chord": chord_value,
 					"measure": current_measure,
 					"beat": current_beat,
 					"time_signature": self.time_signature[current_time_signature_id],
 					"bpm": self.bpms[current_bpm_id],
-					"tone": self.tones[current_tone_id],
+					"tone": tone_value,
 					"last_transition": last_transition,
 				})
 
+			# O estado inicial e seus estados sem acorde nao sao tocados.
+			if chord_value is None:
+				if current_state == self.initial_state:
+					initial_transition = (
+						state.transitions[0]
+						if state.transitions
+						else None
+					)
+					if initial_transition is not None:
+						current_state = initial_transition.destination
+						current_tone_id = 0
+						last_transition = f"q{self.initial_state} -> q{current_state}"
+						continue
+				if current_state == self.final_state:
+					break
+
 			# Toca o acorde durante o beat atual
-			midi_notes = chord_dict.chord[self.states[current_state].chord]
-			musicpy_notes = []
-			for midi_note in midi_notes:
-				current_note = note("C", num=4)
-				current_note.degree = midi_note
-				musicpy_notes.append(current_note)
-			current_chord = chord(musicpy_notes)
-			
-			play(
-				current_chord,
-				bpm=self.bpms[current_bpm_id],
-				save_as_file=False,
-				wait=True,
-			)
+			midi_notes = chord_dict.chord.get(chord_value)
+			if midi_notes is not None:
+				musicpy_notes = []
+				for midi_note in midi_notes:
+					current_note = note("C", num=4)
+					current_note.degree = midi_note
+					musicpy_notes.append(current_note)
+				current_chord = chord(musicpy_notes)
+
+				play(
+					current_chord,
+					bpm=self.bpms[current_bpm_id],
+					save_as_file=False,
+					wait=True,
+				)
 			print(f"> COMPASSO {current_measure}, TEMPO {current_beat}")
-			print(f"--- ACORDE: {self.states[current_state].chord}")
+			print(f"--- ACORDE: {chord_value}")
 
 			# O play(wait=True) aguarda o beat terminar.
 			last_beat = self.time_signature[current_time_signature_id]
@@ -209,6 +256,18 @@ class DEMH:
 				origin_state = current_state
 				current_state = choosen_transition.destination
 				last_transition = f"q{origin_state} -> q{current_state}"
+
+				if current_state == self.final_state and on_beat is not None:
+					on_beat({
+						"state_id": current_state,
+						"chord": self.states[current_state].chord,
+						"measure": current_measure,
+						"beat": current_beat,
+						"time_signature": self.time_signature[current_time_signature_id],
+						"bpm": self.bpms[current_bpm_id],
+						"tone": self.states[current_state].tone,
+						"last_transition": last_transition,
+					})
 
 				# Sinalizar alterações de assinatura, BPM e tom
 				if choosen_transition.new_time_signature != current_time_signature_id:

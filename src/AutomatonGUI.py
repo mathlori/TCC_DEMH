@@ -247,7 +247,7 @@ class AutomatonGUI:
 			"beat": 1,
 			"time_signature": self.automaton.time_signature[0],
 			"bpm": self.automaton.bpms[0],
-			"tone": self.automaton.tones[0],
+			"tone": self.automaton.states[self.automaton.initial_state].tone,
 			"last_transition": "-",
 		})
 		self.start_button.configure(state="normal")
@@ -303,7 +303,12 @@ class AutomatonGUI:
 					outline="#D4C5E8",
 					width=1,
 				)
-			label = f"q{state.id}\n{'Final' if state.is_final_state else state.chord}"
+			if state.is_final_state:
+				label = f"q{state.id}\nFinal"
+			elif state.id == self.automaton.initial_state:
+				label = f"q{state.id}\nInicial"
+			else:
+				label = f"q{state.id}\n{state.chord or '—'}"
 			self.canvas.create_text(
 				x,
 				y,
@@ -409,13 +414,13 @@ class AutomatonGUI:
 			self.canvas.itemconfigure(item, fill=color)
 
 	def _show_beat(self, snapshot):
-		self.chord_var.set(snapshot["chord"])
+		self.chord_var.set(snapshot["chord"] if snapshot["chord"] is not None else "—")
 		self.state_var.set(f"Estado q{snapshot['state_id']}")
 		self.measure_var.set(str(snapshot["measure"]))
 		self.beat_var.set(f"{snapshot['beat']} / {snapshot['time_signature']}")
 		self.signature_var.set(f'{snapshot["time_signature"]}/4')
 		self.bpm_var.set(f'{snapshot["bpm"]} BPM')
-		self.tone_var.set(snapshot["tone"])
+		self.tone_var.set(snapshot["tone"] if snapshot["tone"] is not None else "—")
 		self.transition_var.set(snapshot["last_transition"])
 		self.beat_progress.configure(
 			maximum=snapshot["time_signature"],
