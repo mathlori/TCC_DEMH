@@ -114,7 +114,7 @@ class DEMH:
 				print(f"\t\t\tTrigger beat IDs: {transition.trigger_beat}")
 				print(f"\t\t\tChanges: TIME_SIGNATURE={transition.new_time_signature} BPM={transition.new_bpm} TONE={transition.new_tone}")
 
-	def execute(self):
+	def execute(self, on_beat=None, stop_event=None):
 		# Verificação de áudio
 		if not musicpy.has_audio_interface:
 			raise RuntimeError(
@@ -129,11 +129,27 @@ class DEMH:
 		current_time_signature_id = 0
 		current_bpm_id = 0
 		current_tone_id = 0
+		last_transition = "-"
 
 		# Inicialização de dicionário de acordes para as músicas
 		chord_dict = ChordDictionary()
 
 		while current_state != self.final_state:
+			if stop_event is not None and stop_event.is_set():
+				break
+
+			if on_beat is not None:
+				on_beat({
+					"state_id": current_state,
+					"chord": self.states[current_state].chord,
+					"measure": current_measure,
+					"beat": current_beat,
+					"time_signature": self.time_signature[current_time_signature_id],
+					"bpm": self.bpms[current_bpm_id],
+					"tone": self.tones[current_tone_id],
+					"last_transition": last_transition,
+				})
+
 			# Toca o acorde durante o beat atual
 			midi_notes = chord_dict.chord[self.states[current_state].chord]
 			musicpy_notes = []
@@ -190,7 +206,9 @@ class DEMH:
 
 			if choosen_transition is not None:
 				print(f"\t-Executando transição para estado {choosen_transition.destination}")
+				origin_state = current_state
 				current_state = choosen_transition.destination
+				last_transition = f"q{origin_state} -> q{current_state}"
 
 				# Sinalizar alterações de assinatura, BPM e tom
 				if choosen_transition.new_time_signature != current_time_signature_id:
@@ -219,5 +237,10 @@ class DEMH:
 						f"de {old_value} para {new_value}."
 					)
 					current_tone_id = choosen_transition.new_tone
-		print(">> EXECUÇÃO FINALIZADA <<")
+		if current_state == self.final_state:
+			print(">> EXECUÇÃO FINALIZADA <<")
+			return True
+
+		print(">> EXECUÇÃO INTERROMPIDA <<")
+		return False
         

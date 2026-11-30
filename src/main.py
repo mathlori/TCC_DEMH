@@ -1,19 +1,12 @@
-from DEMH import DEMH
+import tkinter as tk
+
+from AutomatonGUI import AutomatonGUI
 
 
 def main():
-
-	# Leitura do arquivo de entrada:
-	input_file = input("Nome do arquivo de entrada: ")
-	input_file = "src/input/"+input_file
-
-	print(input_file)
-    # Declaração do DEMH de exemplo
-
-	demh = DEMH(input_file)
-
-	demh.execute()
-    
+	root = tk.Tk()
+	AutomatonGUI(root)
+	root.mainloop()
 
 if __name__ == "__main__":
 	main()
